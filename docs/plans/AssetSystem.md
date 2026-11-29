@@ -890,7 +890,7 @@ GPU を使わない部分はテスト用のプロジェクトで自動で確か�
 - SRV ヒープの容量。初期値は 4096（フェーズ1）。フェーズ1の結論：4096 のまま。開発機でエディタの操作をひととおり行ったときの最大使用数は 32（GraphicsDebugWindow で計測）。フェーズ2で、読み込むアセットの数が増えたら測り直す（エディタではテクスチャ1枚に番号を2つ使う）
 - MeshRenderer のマテリアル数の上限。初期値は 8（フェーズ5。Assets/ のモデルでサブメッシュ数を数えて決める）
 - コピーキューに切り替える場合のリソース状態の扱い（暗黙の状態遷移の規則）。切り替えるときに D3D12 の仕様で確認する
-- CI の Windows ランナーで WARP が動くか（フェーズ1）
+- CI の Windows ランナーで WARP が動くか（フェーズ1）。フェーズ1の結論：動く。Tests.yml のランナー（windows-2025-vs2026）で、IDXGIFactory::EnumWarpAdapter のアダプターから機能レベル 12.0 の D3D12 デバイスを作れた（Tests/Graphics/WarpDeviceTests.cpp）。14章の「WARP で UploadQueue の転送と読み戻しを確かめるテスト」は、フェーズ2以降で足してよい
 - slnx で、ソリューションの Release 構成から AssetPipeline を外す書き方（フェーズ3）。フェーズ1の Tests で確かめた書き方：Project 要素の中に `<Build Solution="Release|*" Project="false" />` を置くと、ソリューションの Release 構成でそのプロジェクトをビルドしない。Debug 構成だけを持つプロジェクトには、あわせて `<BuildType Project="Debug" />` を置き、ソリューションのどの構成からもプロジェクトの Debug 構成を使わせる。AssetPipeline.lib は Debug ではリンクするので、AssetPipeline.vcxproj に必要なのは前者だけのはず（フェーズ3で確かめる）
 - Media Foundation をメモリ上のバイト列から使うときの手順と、対応する形式（フェーズ3）
 - パッケージの出力にかかる時間（フェーズ5）

@@ -17,7 +17,7 @@ Graphics 層は GPU リソースの生成と、シェーダーから PSO を作�
 | フォルダ | 主な型 | 役割 |
 | --- | --- | --- |
 | 直下 | `Graphics` | 下記の部品をすべて所有し、`Initialize`、`Resize`、`BeginFrame`、`EndFrame` を提供する |
-| `Device/` | `DirectXDevice` | Factory、Adapter（高性能優先でソフトウェアアダプタを除外）、Device の生成。Debug 構成ではデバッグレイヤーと GPU ベース検証を有効にし、エラーと警告で停止する |
+| `Device/` | `DirectXDevice`、`DirectXDeviceDesc` | Factory、Adapter（高性能優先でソフトウェアアダプタを除外）、Device の生成。`DirectXDeviceDesc` でデバッグレイヤーと GPU ベース検証の有無を受け取り、有効なときはエラーと警告で停止する。`Application` は Debug 構成で両方を有効にし、Release 構成では起動引数 `--d3d-debug` と `--gpu-validation` があるときだけ有効にする |
 | `Device/` | `CommandManager` | Queue、Allocator、CommandList、Fence。`ExecuteAndWait` と `WaitForGPU`。最後に送ったフェンス値と完了済みのフェンス値を返す |
 | `Device/` | `DeferredReleaseQueue` | GPU が使い終わるまで解放を遅らせる。メインスレッド専用 |
 | `Descriptor/` | `DescriptorHeap` | ディスクリプタヒープ 1 本と、RTV ヒープ先頭の予約枠（`Reserved` 名前空間） |
@@ -33,23 +33,24 @@ Graphics 層は GPU リソースの生成と、シェーダーから PSO を作�
 | `Buffer/` | `FrameConstantBuffer`、`FrameVertexBuffer` | フレーム内で使い捨てるバンプアロケータ（定数用 1 MiB、頂点用 4 MiB） |
 | `Buffer/` | `CreateBufferResource` | Upload ヒープにバッファを 1 つ作る下請け |
 | `Upload/` | `UploadQueue`、`UploadRequest` | GPU への転送を予約で受け付け、フレームの先頭で上限までコピーの命令を積む。完了処理は GPU が転送を終えた次のフレームの先頭で呼ぶ。メインスレッド専用 |
-| `Upload/` | `kUploadBytesPerFrame`、`CountUploadsThisFrame` | 1 フレームの転送量の上限（仮の値 16 MiB）と、何件を転送するかの計算。D3D12 を知らないので、Tests から確かめられる |
+| `Upload/` | `kUploadBytesPerFrame`、`CountUploadsThisFrame` | 1 フレームの転送量の上限（16 MiB。フェーズ 1 で計測して決めた値で、根拠は計画書 17 章）と、何件を転送するかの計算。D3D12 を知らないので、Tests から確かめられる |
 | `Profiler/` | `PerformanceProfiler` | GPU タイムスタンプ、CPU 時間、システムの CPU と GPU 使用率（PDH）。`USE_IMGUI` 時は HUD を描く |
 
 ## 主要な仕組み
 
 ### 初期化の順序
 
-`Graphics::Initialize` は次の順に部品を作ります。
+`Graphics::Initialize(hwnd, deviceDesc, width, height)` は次の順に部品を作ります。
 
-1. `DirectXDevice`
+1. `DirectXDevice`（`DirectXDeviceDesc` でデバッグ機能の有無を受け取る）
 2. `CommandManager`
 3. `DescriptorHeap` を 2 本（RTV 4 個、DSV 1 個）と `SrvManager`（SRV 4096 個でシェーダー可視）
-4. `SwapChain`
-5. `ShaderCompiler`
-6. `PipelineState`（ルートシグネチャの構築）と `ShaderLibrary`（既定シェーダーの登録と PSO 生成）
-7. `DepthBuffer`
-8. `PerformanceProfiler`
+4. `UploadQueue`（`DeferredReleaseQueue` のポインタを渡す）
+5. `SwapChain`
+6. `ShaderCompiler`
+7. `PipelineState`（ルートシグネチャの構築）と `ShaderLibrary`（既定シェーダーの登録と PSO 生成）
+8. `DepthBuffer`
+9. `PerformanceProfiler`
 
 ### ルートシグネチャ
 
@@ -104,7 +105,7 @@ SRV は予約せず、`SrvManager::Allocate` が番号を払い出します。�
 
 番号を返すときは `SrvManager::Free` を `DeferredReleaseQueue` に積み、GPU がその番号を使い終わってから空きリストへ戻します。ただし、まだ SRV を書いていない番号（GPU に渡していない番号）は、その場で `Free` してかまいません。
 
-上限（`kMaxSrvCount` = 4096。手順9で計測して見直す仮の値）を使い切ると、`Allocate` は Release でも `kInvalidIndex` を返し、エラーのログを出します。二重解放と、払い出していない番号の解放も、エラーのログを出します。
+上限（`kMaxSrvCount` = 4096。フェーズ 1 の計測ではエディタの操作をひととおり行ったときの最大使用数が 32 で、読み込むアセットが増えるフェーズ 2 で測り直す。計画書 17 章）を使い切ると、`Allocate` は Release でも `kInvalidIndex` を返し、エラーのログを出します。二重解放と、払い出していない番号の解放も、エラーのログを出します。
 
 | 使う側 | 確保する数 | 確保する時点 |
 | --- | --- | --- |
@@ -238,6 +239,8 @@ Debug 構成で起動し、MaterialList ウィンドウの Create ボタンか�
 
 - `Renderer::EndFrame` が毎フレーム `ExecuteAndWait` で GPU を待ち切る。この前提で `FrameConstantBuffer`、`FrameVertexBuffer`、`PerformanceProfiler` は多重バッファリングをしない。非同期にする場合は 3 つを作り直す。
 - `FrameConstantBuffer` は CBV 用に 256 バイト境界で確保する。
+- GPU リソースと SRV の番号の解放は `DeferredReleaseQueue` に積み、フレームの終わり（`Graphics::EndFrame`）で締める。GPU への転送は `UploadQueue` に予約し、フレームの途中で `ExecuteAndWait` を呼ばない。
+- `DeferredReleaseQueue`、`UploadQueue`、`IndexFreeList` はメインスレッド専用。ワーカーから呼ばない。
 
 ### リサイズ
 

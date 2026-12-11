@@ -52,6 +52,8 @@ Foundation 層は、ほかのすべての層が使う値型と小さな道具を
 
 アセットの参照は `Guid` と `LocalId` の組で表します。`Guid` はインポート時に 1 回だけ `CoCreateGuid` で生成し、`.meta` ファイルに保存します。パスや内容から計算しないため、ファイルを移動したり名前を変えたりしても参照が切れません。全ビットが 0 の値は無効を表します。文字列化は区切りなし 32 桁の小文字 16 進で、UUID 標準のバイト順とは一致しません（`TryParse` と対で使います）。
 
+`Guid`、`LocalId`、`AssetId` の振る舞いは `project/Tests/Foundation/IdentityTests.cpp` で検査しています。
+
 `LocalId` は 1 つのファイルの中にある複数のオブジェクト（OBJ に埋め込まれたマテリアルなど）を区別します。値はファイルに書かれている名前と 4 文字の種別タグから FNV-1a で導出します。連番にしないのは、再インポートで順序が変わったときに参照が別のものを指すのを避けるためです。0 は本体を指す予約値です。
 
 ### リフレクション
@@ -104,7 +106,7 @@ C++ の型から `PropertyType` を引く対応表が `PropertyTypeOf` です。
 | 実装上の外部依存 | nlohmann/json（`JsonFile.h`）、Win32（`DebugLog.h`、`Guid.cpp`、`Convert.cpp`） |
 | 規則との食い違い | `Reflection/TypeInfo.h` が Asset 層の `AssetRef.h`、`MaterialHandle.h`、`ModelHandle.h`、`TextureHandle.h` と、Scene 層の `GameObjectId.h` を include している。`PropertyType` の `AssetRef～` と `EntityRef` に対応する `PropertyTypeOf` の特殊化のため |
 | 規則との食い違い | `Debug/DebugLog.h` と `Utility/Convert.cpp` が `Windows.h` に依存している |
-| コメントの不一致 | `Identity/AssetId.h` のコメントに「AssetPipeline 層」という記述があるが、該当する層は存在しない |
+| コメントの不一致 | `Identity/AssetId.h` のコメントにある「AssetPipeline 層」は、計画書（[docs/plans/AssetSystem.md](../../plans/AssetSystem.md) の 2 章）がフェーズ 3 で新設する予定の層で、まだ存在しない |
 
 ## 守るべき規則
 
@@ -150,6 +152,5 @@ C++ の型から `PropertyType` を引く対応表が `PropertyTypeOf` です。
 ## 未実装・要確認
 
 - `BinaryStream` を使う Import 系の型（Asset 層）は定義のみで、まだ接続されていません。
-- `DebugLog.h` のコメントは「JobSystem の終了処理で保証する」と書いていますが、JobSystem は存在しません。
 - `Easing.h` の `Lerp` は `Gradient` が使っていますが、`Ease` 系、`Slerp`、`CatmullRom` を使っている箇所はエンジン内にありません。`VectorMath.h` の `Rotate`、`Distance`、`Clamp`、角度の変換、`QuaternionMath.h` の全関数、`Quaternion` の静的関数も同様に呼び出し元がありません。
 - `Math::Inverse` は `Matrix4x4` だけ行列式 0 を検査して `Zero` を返し、`Matrix2x2` と `Matrix3x3` は検査せずに 0 で割ります。

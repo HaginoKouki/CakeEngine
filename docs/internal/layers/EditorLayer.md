@@ -18,7 +18,7 @@ Editor 層は、`SceneManager` が持つ現在のシーンを更新・描画し�
 | --- | --- | --- |
 | 直下 | `Editor` | 選択中オブジェクト、再生状態、入力先（Game / DebugCamera / None）、フレーム境界（ImGui の Begin / End、DockSpace）、描画先の作り直し |
 | 直下 | `EditorDrawContext` | 描画関数が共通で使う参照の束（device、`ShaderLibrary`、各 Manager、`AssetDatabase`、`allowAssetEditing`） |
-| `ImGui/` | `ImGuiManager` | DirectX 12 版の初期化、フレーム管理、テーマ（Dark / Light）、UI スケール、DPI 追従、フォント（Inter + NotoSansJP + FontAwesome、ログ用 HackGen） |
+| `ImGui/` | `ImGuiManager` | DirectX 12 版の初期化、フレーム管理、テーマ（Dark / Light）、UI スケール、DPI 追従、フォント（Inter + NotoSansJP + FontAwesome、ログ用 HackGen）。ImGui のテクスチャ用 SRV は、確保と解放のコールバックで `SrvManager` を直接呼ぶ（解放は `DeferredReleaseQueue` 経由。詳細は [GraphicsLayer.md](GraphicsLayer.md)） |
 | `ImGui/` | `ImGuiCustomWidget`、`Icons.h` | Drag、Slider、Vector、Transform、Color、AssetRef 選択（`ImAssetRefCombo`）などの共通ウィジェット |
 | `Viewport/` | `SceneWindow` | エディタカメラ視点のウィンドウ。描画先、`EditorCamera`、`GizmoSettings`、ImGuizmo による Transform 操作、軸ギズモ、Play 中の枠 |
 | `Viewport/` | `GameWindow` | ゲームカメラ視点のプレビュー。`ProjectSettings` のアスペクト比でレターボックスする |
@@ -34,6 +34,7 @@ Editor 層は、`SceneManager` が持つ現在のシーンを更新・描画し�
 | `Settings/` | `SettingsWindow` | Project Settings と Preferences のウィンドウ |
 | `Log/` | `LogWindow` | `DebugLog` の一覧をレベルで絞って表示する。ログ本体だけ等幅フォントで描く |
 | `Input/` | `InputVisualizerWindow` | キーボード、パッド、マウスの入力を絵で可視化するデバッグウィンドウ |
+| `Debug/` | `GraphicsDebugWindow` | Graphics 層と `JobSystem` の数（フレーム時間と最大値、SRV の使用数と最大使用数、直前のフレームの転送量と予約の数、解放待ちの数、ジョブのキューと完了処理待ちの数）を毎フレーム表示する。試験として、ワーカーで画素を作ったテクスチャを `UploadQueue` で転送して表示する操作と、4×4 のテクスチャの作成と破棄を 3000 回繰り返す操作を持つ |
 
 ## 主要な仕組み
 
@@ -51,7 +52,7 @@ Editor 層は、`SceneManager` が持つ現在のシーンを更新・描画し�
 
 UI の構築（`Update`）が描画（`Draw`）より前にあるのは、ImGui のウィンドウサイズを今フレームのうちに描画先のリサイズ要求へ変えるためです。要求は次フレームの `PrepareRenderTargets` で適用されます。
 
-`DrawEditorUI` が出すウィンドウは、Game、Scene、Toolbar、メインメニューバー、Hierarchy、Inspector、Environment（Skybox マテリアル）、DebugLog、MaterialList、Performance、ImGui のデモウィンドウです。
+`DrawEditorUI` が出すウィンドウは、Game、Scene、Toolbar、メインメニューバー、Hierarchy、Inspector、Environment（Skybox マテリアル）、DebugLog、Graphics Debug、MaterialList、Performance、ImGui のデモウィンドウです。
 
 ### 入力先の切り替え
 
@@ -96,7 +97,7 @@ Stop、New、Open でシーンが作り直されるため、既存の `GameObjec
 | 項目 | 内容 |
 | --- | --- |
 | 規則 | Scene 層以下にのみ依存する。Application 層はこの層の上 |
-| 実装上の依存 | Platform、Graphics、Asset、Render、Scene、Foundation の各層と、ImGui、ImGuizmo、IconFontCppHeaders |
+| 実装上の依存 | Platform、Graphics、Asset、Render、Scene、Foundation の各層と、ImGui、ImGuizmo、IconFontCppHeaders。`GraphicsDebugWindow` は Platform 層の `JobSystem` と、Graphics 層の `UploadQueue`、`DeferredReleaseQueue`、`SrvManager`、D3D12 デバイスを直接使う |
 | 規則との食い違い | ほぼすべてのヘッダが Application 層の `BuildConfig.h` を include している。`Editor.h`、`MenuBar.cpp`、`SettingsWindow.cpp`、`GameWindow.cpp`、`SceneWindow.cpp` が `ProjectSettings.h` を使う。`BuildConfig` と `ProjectSettings` は Application フォルダにあるが、実質は下位層と共有する設定の置き場になっている |
 | 外部ライブラリ | ImGui（1.93.0 docking）と ImGuizmo は `externals/imgui/imgui.vcxproj` の静的ライブラリにまとめている。ImGuizmo に同梱の GraphEditor、ImCurveEdit、ImSequencer なども同じライブラリに入っているが、Engine と Game からは使われていない |
 | ゲームコード | `Game/` は知らない |
@@ -113,6 +114,7 @@ Stop、New、Open でシーンが作り直されるため、既存の `GameObjec
 - 描画先の作り直しは `Editor` が順番を握る。2 枚の遅延リサイズ要求を取り出してから `WaitForGPU` を 1 回だけ行う。
 - 入力先は前フレームのフォーカスで確定する。
 - Scene ウィンドウのギズモは、ビューポート画像の直後に `ImGuizmo::SetDrawlist` を呼ぶ（呼ばないと別ウィンドウの上に描かれる）。
+- `GraphicsDebugWindow` がワーカーに投げる処理は画素を作るだけで、D3D12 と ImGui に触らない。GPU の部品に触るのは完了処理の中だけ。試験用テクスチャの解放は `DeferredReleaseQueue` に積む。
 
 ### シーンと保存
 

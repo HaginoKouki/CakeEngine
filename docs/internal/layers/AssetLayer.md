@@ -176,9 +176,10 @@ Asset 層は「ファイルを読み込んで GPU リソースを作り、実行
 ## 未実装・要確認
 
 - `generation` は将来のアンロード用の予約枠で、現状は常に 1 です。
-- `Import/`、`Artifact/`、`HandlePool` は型定義のみです。ヘッダコメントに「フェーズ 2」「フェーズ 5」「仕様書 12 章」などの参照がありますが、該当する計画書はリポジトリにありません。
+- `Import/`、`Artifact/`、`HandlePool` は型定義のみです。ヘッダコメントの「フェーズ 2」「フェーズ 5」「仕様書 12 章」などの参照先は計画書 [docs/plans/AssetSystem.md](../../plans/AssetSystem.md) です。計画書 15 章は、これらの型と 3 つの Manager、`AssetDatabase` をフェーズ 5 で新しい構成（AssetPipeline 層のインポート一式と `AssetStorage`）に置き換えて削除するとしています。
 - `AssetDatabase.h` の `AssetType` と `AssetTypes.h` の `ImporterType` は、どちらもファイルの分類を表します。`RegisterAsset` が `ToImporterType` で変換して `.meta` に書いており、2 つの列挙が並存しています。
 - `.gltf`、`.glb`、`.fbx` は索引に載りますが、読み込みは OBJ のみ対応です。
-- `TextureManager::RegisterTexture` は転送を `UploadQueue` に予約するだけで、GPU を待ちません。予約した時点で SRV の番号に白テクスチャを指す SRV を書き、転送が終わると（`UploadQueue` の完了処理で）同じ番号へ本物を指す SRV を書き直します。読み込んだテクスチャは 2 フレームほど白で表示されます。常駐の白と Error テクスチャだけは、`Initialize` で作られ 1 フレーム目の先頭で描画より前に転送されるので、最初から本物の SRV を書きます。
+- `TextureManager::RegisterTexture` は転送を `UploadQueue` に予約するだけで、GPU を待ちません。予約した時点で SRV の番号に白テクスチャを指す SRV を書き、転送が終わると（`UploadQueue` の完了処理で）同じ番号へ本物を指す SRV を書き直します。読み込んだテクスチャは 2 フレームほど白で表示されます。1 フレームの転送量の上限（`kUploadBytesPerFrame`）に掛かった予約は、順番を保って次のフレーム以降に回るため、その分だけ白の期間が延びます。常駐の白と Error テクスチャだけは、`Initialize` で作られ 1 フレーム目の先頭で描画より前に転送されるので、最初から本物の SRV を書きます。
 - SRV の番号が尽きたときは、Error テクスチャを返します（`byPath_` には登録しないので、次の `Load` で読み込み直されます）。
 - `Material::LoadMaterialTemplateFile` と `FindMaterialByName` は旧実装で、現在は `ModelManager::LoadMtlFile` が同じ役割を担っています。呼び出し元はありません。
+- `TextureManager::GetTextureData(uint32_t srvIndex)` は「後方互換」のコメント付きで残っていますが、呼び出し元はありません。

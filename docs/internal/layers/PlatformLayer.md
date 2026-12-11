@@ -1,6 +1,6 @@
 # Platform 層
 
-Foundation 層と OS に依存する、エンジンの基礎部品を置きます。時間、入力、音、ファイルダイアログ、ワーカースレッド（ジョブ）を担当します。
+Foundation 層と OS に依存する、エンジンの基礎部品を置きます。時間、入力、音、ファイルダイアログ、ワーカースレッド（ジョブ）、起動時のコマンドライン引数を担当します。
 
 ## この層が担当すること
 
@@ -14,7 +14,7 @@ Platform 層は Windows の API をエンジン向けの形に包みます。ウ
 
 | フォルダ | 主な型 | 役割 |
 | --- | --- | --- |
-| 直下 | `Platform` | `Time`、`InputManager`、`SoundManager`、`JobSystem` を所有する層の入口。`Initialize(hInstance, hwnd, initialTime)`、`BeginFrame`、`EndFrame` を持つ。初期化でタイマーの分解能を 1 ms に上げ、破棄で戻す |
+| 直下 | `Platform` | `Time`、`InputManager`、`SoundManager`、`JobSystem`、`CommandLineArgs` を所有する層の入口。`Initialize(hInstance, hwnd, initialTime)`、`BeginFrame`、`EndFrame` を持つ。初期化でタイマーの分解能を 1 ms に上げ、破棄で戻す |
 | `Time/` | `Time` | エンジン内で唯一、経過時間を測る場所。scaled と unscaled の 2 系統、`timeScale`、一時停止、フレーム数、目標フレームレートまでの待機 |
 | `Input/` | `InputManager` | キーボード、マウス、ゲームパッドを束ね、ゲーム用とエディタ用の問い合わせ口を分ける |
 | `Input/` | `KeyBoard` | Win32 メッセージによるキーボード入力。添字はスキャンコード |
@@ -24,6 +24,7 @@ Platform 層は Windows の API をエンジン向けの形に包みます。ウ
 | `Sound/` | `SoundManager` | XAudio2 と MediaFoundation による読み込みと再生（`SoundLoad`、`SoundPlay`、`SoundUnload`） |
 | `File/` | `OpenFileDialog`、`SaveFileDialog` | OS のファイル選択ダイアログ。エディタがファイルパスをユーザーに決めさせる唯一の手段 |
 | `Job/` | `JobSystem`、`JobPriority`、`JobHandle`、`JobResult` | 固定数のワーカースレッドで作業を進め、完了処理をメインスレッドで実行する |
+| `CommandLine/` | `CommandLineArgs` | 起動時のコマンドライン引数を `GetCommandLineW` と `CommandLineToArgvW` で読み、`Has(name)` で指定した引数があるかを答える。exe 名は含めない。一致は引数 1 つ全体との完全一致で、`--name=value` の形は読めない |
 
 ## 主要な仕組み
 
@@ -98,7 +99,7 @@ Sleep の精度を上げるため、`Platform::Initialize` で `timeBeginPeriod(
 | 規則 | 下は Foundation 層のみ。上位層（Graphics、Asset、Render、Scene、Editor）を知らない |
 | 実装上の依存 | Foundation（`DebugLog`、`Vector`、`Convert`）と Platform 内部のみ。規則どおり |
 | 外部 | Windows API、COM、XInput、XAudio2、MediaFoundation、comdlg32 |
-| 使われ方 | `Application` が所有し、`SceneManager` が `UpdateContext` 経由でコンポーネントへ `InputManager`、`Time`、`SoundManager` を渡す。`JobSystem` は `Application::RunFrame` が `PumpMainThread` を呼ぶ（作業を投げる側はフェーズ 2 の AssetManager から加わる） |
+| 使われ方 | `Application` が所有し、`SceneManager` が `UpdateContext` 経由でコンポーネントへ `InputManager`、`Time`、`SoundManager` を渡す。`JobSystem` は `Application::RunFrame` が `PumpMainThread` を呼び、作業を投げているのは今のところ Editor 層の `GraphicsDebugWindow`（試験用テクスチャの画素生成）だけ。計画書ではフェーズ 2 の AssetManager が加わる。`CommandLineArgs` は `Application::Initialize` が Release 構成の D3D12 デバッグ機能の判定（`--d3d-debug`、`--gpu-validation`）に読む |
 
 ## 守るべき規則
 
@@ -133,4 +134,5 @@ Sleep の精度を上げるため、`Platform::Initialize` で `timeBeginPeriod(
 - `SoundManager` はコンストラクタで MediaFoundation と XAudio2 を初期化します。ほかの部品のように `Initialize` を持たないため、`Platform` のメンバとして構築された時点で動き始めます。
 - `Time::targetFrameRate_` は 60 で固定です。変える関数も `ProjectSettings` の項目も無く、`std::optional` の「未設定なら待たない」経路は外から選べません。
 - `Time::initialTime_` は `Initialize` で受け取って保持していますが、使っている箇所はありません。
-- `JobSystem::PumpMainThread` に渡す時間の上限は、`Application.cpp` の `kJobCompletionBudget`（2 ms）です。仮の値で、フェーズ 1 の手順 9 で計測して決めます。
+- `JobSystem::PumpMainThread` に渡す時間の上限は、`Application.cpp` の `kJobCompletionBudget`（2 ms）です。コードのコメントは「仮の値。手順 9 で計測して決める」ですが、計画書 16 章の手順 9 の計測対象（転送量、ワーカー数、SRV の容量）と 17 章の計測結果にこの値は含まれていません。計測するか、仮の値のまま使うかは決まっていません。
+- `JobSystem` は作業（ワーカー側）の例外を捕まえてログか `JobResult::error` に入れますが、完了処理（メインスレッド側）の例外は捕まえず、`PumpMainThread` と `WaitFor` の呼び出し元へそのまま伝わります。

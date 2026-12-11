@@ -16,8 +16,8 @@ CakeEngine は、**「プロトタイプ作成から本番環境までをもっ�
 | シーン                 | GameObject と親子階層、データだけを持つコンポーネント、JSON（`.scene`）での保存と復元                                     |
 | コンポーネント         | Transform、Camera、Light、MeshRenderer、SpriteRenderer、球と箱の Collider、パーティクル（System、Renderer、Force Field）。ゲーム側で自由に追加できる |
 | 描画                   | DirectX 12。モデル描画、パノラマ Skybox、ビルボードのパーティクル（インスタンシング）、画面に重ねるスプライト、デバッグ用の線（ギズモ）。60 FPS 固定 |
-| アセット               | OBJ と MTL、テクスチャ（PNG、JPG、DDS など）、`.mat` マテリアル。GUID と `.meta` による参照                                |
-| エディタ（Debug 構成） | Scene と Game の 2 ビュー、Hierarchy と Inspector、Play / Pause / Step / Stop、マテリアル編集、ログ、プロファイラ          |
+| アセット               | OBJ と MTL、テクスチャ（PNG、JPG、DDS など）、`.mat` マテリアル。GUID と `.meta` による参照。テクスチャの GPU 転送は `UploadQueue` で非同期に行い、転送が終わるまで白で表示する |
+| エディタ（Debug 構成） | Scene と Game の 2 ビュー、Hierarchy と Inspector、Play / Pause / Step / Stop、マテリアル編集、ログ、プロファイラ、Graphics Debug（SRV・転送・ジョブの数の表示と転送の試験） |
 | 入力と音               | キーボード、マウス（Raw Input）、ゲームパッド（XInput）、XAudio2 による再生                                                |
 
 ## 内部構造
@@ -30,7 +30,7 @@ CakeEngine は、**「プロトタイプ作成から本番環境までをもっ�
 | [Render](docs/internal/layers/RenderLayer.md)           | 描画パス、Renderer、CameraView                       |
 | [Asset](docs/internal/layers/AssetLayer.md)             | モデル、テクスチャ、マテリアル、AssetDatabase        |
 | [Graphics](docs/internal/layers/GraphicsLayer.md)       | DirectX 12 のデバイス、コマンド、シェーダー、PSO     |
-| [Platform](docs/internal/layers/PlatformLayer.md)       | 時間、入力、音、ファイルダイアログ                   |
+| [Platform](docs/internal/layers/PlatformLayer.md)       | 時間、入力、音、ファイルダイアログ、ジョブ（ワーカースレッド）、起動引数 |
 | [Foundation](docs/internal/layers/FoundationLayer.md)   | 数学、識別子、ログ、シリアライズ、リフレクション     |
 
 層ごとのコードは `project/Engine/<層名>/` にあり、名前空間は `Cake` です。ゲーム固有のコードは `project/Game/` に置き、`GameModule.cpp` の 2 つの関数（シェーダーの登録、コンポーネントの登録）でエンジンに接続します。<br>
@@ -40,6 +40,8 @@ CakeEngine は、**「プロトタイプ作成から本番環境までをもっ�
 | 場所                                             | 内容                                                                                                  |
 | :----------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
 | `project/CakeEngine.slnx`、`CakeEngine.vcxproj`  | Visual Studio のソリューションとプロジェクト                                                          |
+| `project/CakeEngine.Common.props`                | `CakeEngine.vcxproj` と `Tests.vcxproj` で共通のビルド設定（C++20、`/utf-8`、構成ごとの定義、出力先）  |
+| `project/Tests/`                                 | doctest によるテスト（`Tests.vcxproj`、Debug 構成のみ）。GPU を使わない部品と WARP でのデバイス生成を確かめる |
 | `project/main.cpp`                               | エントリポイント                                                                                      |
 | `project/Engine/`                                | エンジン本体。層ごとのフォルダ                                                                        |
 | `project/Game/`                                  | ゲーム固有のコード（コンポーネント、シェーダー登録）                                                  |
@@ -48,8 +50,9 @@ CakeEngine は、**「プロトタイプ作成から本番環境までをもっ�
 | `project/ProjectSettings/`                       | プロジェクト設定（`ProjectSettings.json`）                                                            |
 | `project/externals/`                             | 外部ライブラリ（ImGui、ImGuizmo、DirectXTex、nlohmann/json など）                                     |
 | `docs/internal/`                                 | 内部設計と層ごとの設計書                                                                              |
+| `docs/plans/`                                    | 計画書。アセットシステムの作り直しの設計とロードマップ（`AssetSystem.md`）                           |
 | `docs/review/`                                   | コードレビューの結果                                                                                  |
-| `.github/workflows/`                             | CI（Debug と Release のビルド、不要ファイルの検査）                                                    |
+| `.github/workflows/`                             | CI（Debug と Release のビルド、Tests のビルドと実行、層の include 規則の検査、不要ファイルの検査）     |
 
 ## ビルドと実行
 Visual Studio 2026（プラットフォームツールセット v145）と Windows SDK 10.0 が必要です。`project/CakeEngine.slnx` を開き、x64 の Debug または Release をビルドします。コマンドラインからは CI と同じコマンドでビルドできます。<br>
@@ -60,9 +63,10 @@ msbuild project/CakeEngine.slnx /p:Platform=x64,Configuration=Debug
 
 | 構成    | 内容                                                           |
 | :------ | :------------------------------------------------------------- |
-| Debug   | エディタ付き。`ENABLE_EDITOR` と `USE_IMGUI` が定義される      |
-| Release | ゲームのみ。`USE_IMGUI` は定義されないが、`imgui.lib` は Debug と同じくリンクする。`ProjectSettings` の `fullscreen` が有効になる |
+| Debug   | エディタ付き。`ENABLE_EDITOR` と `USE_IMGUI` が定義される。D3D12 のデバッグレイヤーと GPU ベースの検証が常に有効 |
+| Release | ゲームのみ。`USE_IMGUI` は定義されないが、`imgui.lib` は Debug と同じくリンクする。`ProjectSettings` の `fullscreen` が有効になる。起動引数に `--d3d-debug` を付けるとデバッグレイヤーが、`--gpu-validation` を付けると GPU ベースの検証が有効になる |
 
+テストは `project/Tests/Tests.vcxproj` を Debug でビルドし、`generated/outputs/Debug/Tests.exe` を実行します。CI の `Tests.yml` も同じ手順です。<br>
 実行ファイルは `generated/outputs/<構成>/` に出力されます。コード内のパスはすべて `project/` からの相対パスなので、実行時のカレントディレクトリは `project/` にしてください。Visual Studio からデバッグ実行すればそのまま動きます。<br>
 HLSL は起動時に DXC で実行時コンパイルされるため、ビルド後イベントでコピーされる `dxcompiler.dll` と `dxil.dll` が出力フォルダに必要です。CI は C++ しかビルドしないので、シェーダーの誤りは起動して確認します。<br>
 
@@ -105,4 +109,5 @@ HLSL は起動時に DXC で実行時コンパイルされるため、ビルド�
 ## 開発の状態
 - Windows 専用です。Platform 層と Graphics 層が Win32 と DirectX 12 に直接依存しています。
 - アセットのインポートパイプライン（`Library/` キャッシュ）は型定義のみで、まだ動いていません。モデルの読み込みは OBJ のみ対応です。
+- アセットシステムは [docs/plans/AssetSystem.md](docs/plans/AssetSystem.md) の計画で作り直しを進めています。土台（`JobSystem`、`DeferredReleaseQueue`、`SrvManager` の空きリスト、`UploadQueue`、Tests と CI）は実装済みで、計画書はフェーズ 1 を進行中としています。
 - 設計書との食い違いが見つかった場合は、実装に合わせて設計書を更新してください。

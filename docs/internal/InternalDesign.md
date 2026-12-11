@@ -15,8 +15,8 @@ CakeEngine は、役割ごとに機能を 8 つの層に分けた C++ と Direct
 | Scene | ゲーム世界を GameObject とコンポーネントで表現し、更新と保存を行う | `Scene`、`SceneManager`、各コンポーネント、System、`SceneSerializer` | [SceneLayer.md](layers/SceneLayer.md) |
 | Render | シーンを 1 枚の絵にする工程を組み立て、描画命令を発行する | `Renderer`、`SceneRenderer`、描画パス、`CameraView` | [RenderLayer.md](layers/RenderLayer.md) |
 | Asset | モデル・テクスチャ・マテリアルを読み込み、識別子とハンドルで管理する | 各 Manager、`AssetDatabase`、`.meta`、`AssetRef` | [AssetLayer.md](layers/AssetLayer.md) |
-| Graphics | DirectX 12 のデバイス・コマンド・シェーダー・PSO をまとめる | `Graphics`、`DirectXDevice`、`PipelineState`、`ShaderLibrary` | [GraphicsLayer.md](layers/GraphicsLayer.md) |
-| Platform | OS の機能（時間・入力・音・ファイルダイアログ）をエンジン向けに扱う | `Platform`、`Time`、`InputManager`、`SoundManager` | [PlatformLayer.md](layers/PlatformLayer.md) |
+| Graphics | DirectX 12 のデバイス・コマンド・シェーダー・PSO をまとめ、GPU への転送と解放の時期を管理する | `Graphics`、`DirectXDevice`、`PipelineState`、`ShaderLibrary`、`UploadQueue`、`DeferredReleaseQueue` | [GraphicsLayer.md](layers/GraphicsLayer.md) |
+| Platform | OS の機能（時間・入力・音・ファイルダイアログ・スレッド・起動引数）をエンジン向けに扱う | `Platform`、`Time`、`InputManager`、`SoundManager`、`JobSystem`、`CommandLineArgs` | [PlatformLayer.md](layers/PlatformLayer.md) |
 | Foundation | OS や GPU を知らない基礎部品を提供する | 数学、識別子、ログ、シリアライズ、リフレクション | [FoundationLayer.md](layers/FoundationLayer.md) |
 
 層ごとのコードはすべて `project/Engine/<層名>/` にあり、名前空間は `Cake` です。ゲーム固有のコードは `project/Game/` に置き、Engine の外として扱います。
@@ -51,7 +51,9 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | Render → Scene | `OpaquePass` → `RenderSystem`、`LightSetupPass` → `LightSystem`、`GizmoPass` → `GizmoSystem`、`SpritePass` → `SpriteSystem`、`SceneRenderer` → `CameraSystem`、`ParticlePass` → `Scene` と各 Particle コンポーネント |
 | Scene → Render | `CameraSystem` → `CameraView`、`LightSystem` → `Light.h`、`GizmoSystem` → `GizmoDrawList`、`SpriteSystem` → `SpriteDrawList`、`RenderSystem` → `Renderer` |
 
-ヘッダ単位では前方宣言で循環を避けていますが、`.cpp` 単位では相互に参照しています。どちらの層を上とみなすかは、実装からは決められません。
+ヘッダ単位では前方宣言で循環を避けていますが、`.cpp` 単位では相互に参照しています。どちらの層を上とみなすかは、実装からは決められません。アセットシステムの計画書（[docs/plans/AssetSystem.md](../plans/AssetSystem.md) の 2 章と 12 章）は、Scene 層が描画リストを積み、Render 層はそれだけを読む形を採用し、Render 層から Scene 層への include をフェーズ 5 でなくす予定にしています。
+
+規則との食い違いは、CI の `CheckLayerIncludes.yml` が `.github/layer-include-exceptions.txt` の例外一覧と照らして検査します。例外一覧に載っているのは `TypeInfo.h` の 5 件、`GPUResourceUtility.cpp` の 1 件、Render 層から Scene 層への 10 件です。`BuildConfig.h` と `ProjectSettings.h` への include は検査の対象外です。
 
 ### Asset 層と Graphics 層の順序
 
@@ -67,8 +69,8 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | 2 | `ProjectSettings` の読み込み | 読めなくても既定値で続行する。エディタ構成では初回にファイルを作る |
 | 3 | （エディタ）`EditorPreferences` と `EditorCache` の読み込み | ウィンドウの位置と大きさを復元するため、ウィンドウ生成より前に読む |
 | 4 | `WindowApp` でウィンドウを生成し、クライアント領域の大きさを確定する | 0 のままではスワップチェーンを作れないため、0 なら設定値で補う |
-| 5 | `Platform` の初期化（タイマー分解能を 1 ms に上げ、`Time` と `InputManager` を初期化）と、`InputManager` を `WindowApp` へ登録 | WndProc が受けた入力を `InputManager` へ転送する。分解能はフレーム末尾の待機を正確にするために上げる |
-| 6 | `Graphics` の初期化 | デバイス、コマンド、ヒープ、スワップチェーン、シェーダー、PSO を作る |
+| 5 | `Platform` の初期化（タイマー分解能を 1 ms に上げ、`Time`、`InputManager`、`JobSystem`、`CommandLineArgs` を初期化）と、`InputManager` を `WindowApp` へ登録 | WndProc が受けた入力を `InputManager` へ転送する。分解能はフレーム末尾の待機を正確にするために上げる。`JobSystem` のワーカーはここで起動する |
+| 6 | `Graphics` の初期化。`DirectXDeviceDesc` で D3D12 のデバッグレイヤーと GPU ベース検証の有無を渡す | デバイス、コマンド、ヒープ、`UploadQueue`、スワップチェーン、シェーダー、PSO を作る。Debug 構成は両方を有効にし、Release 構成は起動引数 `--d3d-debug` と `--gpu-validation` があるときだけ有効にする |
 | 7 | `Game::RegisterGameShaders` | マテリアルの読み込みでシェーダー名を解決するため、Asset より前に登録する |
 | 8 | `Asset` の初期化 | `Assets/` 以下を走査して `.meta` と索引を作る |
 | 9 | `Renderer` の初期化 | Skybox 用マテリアルの生成を含む |
@@ -86,14 +88,19 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | 段階 | 共通 | エディタ構成（Debug） | リリース構成（Release） |
 | --- | --- | --- | --- |
 | 1 | `DebugLog::PumpMainThread` でワーカーのログを表示用一覧へ移す | | |
-| 2 | `Platform::BeginFrame` で時間を測り、入力のスナップショットを取る | | |
-| 3 | | `Editor::PrepareRenderTargets` で 2 枚の描画先の遅延リサイズを適用する | |
-| 4 | `CheckResize` でウィンドウサイズの変化を調べ、変わっていればスワップチェーンを作り直す | | 深度バッファもクライアント領域に合わせて作り直す |
-| 5 | `Renderer::BeginFrame` でコマンドリストを取り、バックバッファへのバリアを張る | | |
-| 6 | | `Editor` の `BeginFrame` → `Update` → `Draw` → `EndFrame`。シーンの更新、2 視点の描画、ImGui の描画をここで行う | `PrepareBackbufferToGame` でレターボックスを設定し、`SceneManager::Update` の後にメインカメラの視点で `SceneRenderer::Render` を呼ぶ |
-| 7 | `Renderer::EndFrame` でコマンドを実行し、GPU の完了を待ってから Present する | | |
-| 8 | | `PerformanceProfiler::Resolve` で GPU 時間を読み戻す | |
-| 9 | `Platform::EndFrame` で、フレーム開始から 1/60 秒になるまで待つ（60 FPS 固定） | | |
+| 2 | `JobSystem::PumpMainThread` でワーカーの完了処理を実行する。1 フレームに使う時間の上限は `kJobCompletionBudget`（2 ms）で、最低 1 件は実行する | | |
+| 3 | `Platform::BeginFrame` で時間を測り、入力のスナップショットを取る | | |
+| 4 | | `Editor::PrepareRenderTargets` で 2 枚の描画先の遅延リサイズを適用する | |
+| 5 | `CheckResize` でウィンドウサイズの変化を調べ、変わっていればスワップチェーンを作り直す | | 深度バッファもクライアント領域に合わせて作り直す |
+| 6 | `Graphics::BeginFrame`。`DeferredReleaseQueue` が GPU の使い終わったリソースを解放し、`UploadQueue` が転送の終わった予約の完了処理を呼び、このフレームの転送命令をコマンドリストの先頭に積む | | |
+| 7 | `Renderer::BeginFrame` でコマンドリストを取り、バックバッファへのバリアを張る | | |
+| 8 | | `Editor` の `BeginFrame` → `Update` → `Draw` → `EndFrame`。シーンの更新、2 視点の描画、ImGui の描画をここで行う | `PrepareBackbufferToGame` でレターボックスを設定し、`SceneManager::Update` の後にメインカメラの視点で `SceneRenderer::Render` を呼ぶ |
+| 9 | `Renderer::EndFrame` でコマンドを実行し、GPU の完了を待ってから Present する | | |
+| 10 | `Graphics::EndFrame`。このフレームの解放の予約と転送の完了処理に、最後に送ったフェンス値を付ける | | |
+| 11 | | `PerformanceProfiler::Resolve` で GPU 時間を読み戻す | |
+| 12 | `Platform::EndFrame` で、フレーム開始から 1/60 秒になるまで待つ（60 FPS 固定） | | |
+
+`Graphics::BeginFrame` が `Renderer::BeginFrame` より前に転送命令を積めるのは、前のフレームの `Renderer::EndFrame` が最後に `CommandManager::ResetForNextFrame` を呼び、コマンドリストを開いた状態にしているためです。
 
 `Renderer::EndFrame` が毎フレーム GPU を待ち切る同期設計です。このため、フレーム内で使い捨てる定数バッファや頂点バッファ、プロファイラは多重バッファリングを持ちません。描画を非同期にする場合は、これら 3 つを作り直す必要があります。
 
@@ -113,7 +120,7 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 
 ## ビルド構成
 
-構成は Debug と Release の 2 つで、プラットフォームは x64 のみです。切り替えに使うプリプロセッサ定義は `BuildConfig.h` に集約しています。
+構成は Debug と Release の 2 つで、プラットフォームは x64 のみです。切り替えに使うプリプロセッサ定義は `BuildConfig.h` に集約しています。構成ごとの定義と共通のコンパイル設定（C++20、`/utf-8`、警告のエラー扱い、include の起点 `project/`、出力先 `generated/`）は `project/CakeEngine.Common.props` にまとめ、`CakeEngine.vcxproj` と `Tests/Tests.vcxproj` の両方が読み込みます。
 
 | 構成 | 定義 | 含まれるもの |
 | --- | --- | --- |
@@ -127,20 +134,23 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | `USE_IMGUI` | ImGui ライブラリを使うか（include、リンク、API 呼び出しの可否） | 純粋に ImGui API を叩くだけの箇所 |
 | `ENABLE_EDITOR` | エディタ機能を有効にするか | `Editor` クラス、ビューポート、インスペクタなど、エディタ機能そのもの |
 
-ソリューションには `CakeEngine`、`externals/DirectXTex/DirectXTex_Desktop_2022_Win10.vcxproj`、`externals/imgui/imgui.vcxproj` の 3 プロジェクトが入り、DirectXTex と imgui は静的ライブラリとして一緒にビルドされます。DirectXTex はプロジェクト参照でリンクし、imgui は追加のライブラリ ディレクトリと追加の依存ファイル（`imgui.lib`）でリンクします。imgui プロジェクトには ImGui 本体、DX12 と Win32 のバックエンド、ImGuizmo が入っています。ビルド後イベントで Windows SDK の `dxcompiler.dll` と `dxil.dll` を出力フォルダへコピーします。HLSL は起動時に DXC で実行時コンパイルされるため、この 2 つが無いと起動できません。ビルドの手順と実行時の前提は [README.md](../../README.md) にあります。
+ソリューションには `CakeEngine`、`Tests/Tests.vcxproj`、`externals/DirectXTex/DirectXTex_Desktop_2022_Win10.vcxproj`、`externals/imgui/imgui.vcxproj` の 4 プロジェクトが入り、DirectXTex と imgui は静的ライブラリとして一緒にビルドされます。Tests は Debug 構成だけを持ち、ソリューションの Release 構成ではビルドしません（`slnx` の `<Build Solution="Release|*" Project="false" />`）。DirectXTex はプロジェクト参照でリンクし、imgui は追加のライブラリ ディレクトリと追加の依存ファイル（`imgui.lib`）でリンクします。imgui プロジェクトには ImGui 本体、DX12 と Win32 のバックエンド、ImGuizmo が入っています。ビルド後イベントで Windows SDK の `dxcompiler.dll` と `dxil.dll` を出力フォルダへコピーします。HLSL は起動時に DXC で実行時コンパイルされるため、この 2 つが無いと起動できません。ビルドの手順と実行時の前提は [README.md](../../README.md) にあります。
 
 ### CI
 
-`.github/workflows/` に、`main` への push で走るワークフローがあります。
+`.github/workflows/` に、`main` への push で走るワークフローがあります。`Tests.yml` と `CheckLayerIncludes.yml` は pull request と手動実行でも走ります。
 
 | ワークフロー | ランナー | 内容 |
 | --- | --- | --- |
 | `DebugBuild.yml` | `windows-2025-vs2026` | Debug 構成を msbuild でビルドする |
 | `ReleaseBuild.yml` | `windows-2025-vs2026` | Release 構成を msbuild でビルドする |
+| `Tests.yml` | `windows-2025-vs2026` | `Tests/Tests.vcxproj` を Debug でビルドし、`generated/outputs/Debug/Tests.exe` を実行する。失敗したテストがあれば失敗する |
+| `CheckLayerIncludes.yml` | `ubuntu-latest` | 層ごとに include してはいけないフォルダへの include を grep で探し、`.github/layer-include-exceptions.txt` の例外一覧に無ければ失敗する。解消済みの違反が例外一覧に残っていても失敗する |
 | `CheckUnwantedFiles.yml` | `ubuntu-latest` | `.pdb`、`.dmp`、`generated/`、`.vs/` などの混入を検索し、見つかれば失敗する |
-| `Development.yml` | `windows-2025-vs2026` | Development 構成をビルドする。対応する構成はプロジェクトから削除済みで、このファイルだけが残っている |
 
-CI がビルドするのは C++ だけです。HLSL は実行時にコンパイルされるため、シェーダーの誤りは CI では検出されません。
+テストは doctest（`project/externals/doctest/`）で書き、`project/Tests/` の層ごとのフォルダに置きます。対象は D3D12 を呼ばない部品（`IndexFreeList`、`DeferredReleaseQueue`、`CountUploadsThisFrame`、`JobSystem`、`Guid`、`LocalId`、`AssetId`）と、WARP で D3D12 のデバイスを作れることの確認です。`Tests.vcxproj` には検査対象の `.cpp` だけを入れるため、入れた `.cpp` が上の層の関数を呼んでいればリンクで失敗し、層の境界の検査にもなります。`CheckLayerIncludes.yml` の検査対象には、計画書で新設予定の AssetPipeline 層も含まれています。
+
+CI がコンパイルするのは C++ だけです。HLSL は実行時にコンパイルされるため、シェーダーの誤りは CI では検出されません。
 
 ## 設計の共通の考え方
 
@@ -153,6 +163,7 @@ CI がビルドするのは C++ だけです。HLSL は実行時にコンパイ�
 | コンポーネントはデータのみ | コンポーネントは仮想関数を持たない素の構造体で、処理は System が担当する | Scene 層全体 |
 | 読み込み失敗で落とさない | 失敗時はエラー用のテクスチャやマテリアルを返し、欠損が見える状態で動き続ける | `TextureManager`、`MaterialManager`、`JsonFile` |
 | 設定の置き場所を分ける | チームで共有する値は `ProjectSettings`、個人の設定は `EditorPreferences`、前回の状態は `EditorCache` | Application 層、Editor 層 |
+| 重い処理はワーカー、GPU と格納基盤に触るのはメインスレッド | 作業は `JobSystem::Submit` でワーカーへ投げ、結果はメインスレッドの完了処理（`PumpMainThread`）で受け取る。GPU リソースと SRV の番号の解放は `DeferredReleaseQueue` に、GPU への転送は `UploadQueue` に予約し、フェンス値で GPU の完了を確かめてから進める | Platform 層、Graphics 層、`TextureManager`、`ImGuiManager`、`GraphicsDebugWindow` |
 
 ## コーディング規約
 
@@ -267,6 +278,12 @@ include は `project/` を基準にした絶対パスで書きます（`#include
 - HLSL 側の構造体と C++ 側の構造体は 1 バイトも違ってはいけない。`static_assert` でサイズを固定する。
 - ルートシグネチャは 1 つを全シェーダーで共有する。番号の割り当ては [GraphicsLayer.md](layers/GraphicsLayer.md) を参照。
 - 毎フレーム GPU を待ち切る同期設計を前提にしている。これを変えるときは `FrameConstantBuffer`、`FrameVertexBuffer`、`PerformanceProfiler` を作り直す。
+- GPU リソースと SRV の番号は直接解放せず、`DeferredReleaseQueue` に積んでフレームの終わりで締める。GPU への転送は `UploadQueue` に予約し、フレームの途中で `ExecuteAndWait` を呼ばない。
+
+### スレッド
+
+- 重い処理は `JobSystem` のワーカーで行う。ワーカーからはアセットの格納基盤、GPU、ImGui、シーンに触らない。触るのはメインスレッドの完了処理の中だけ。
+- `DebugLog` の `Log` 系以外のエンジンの部品はメインスレッド専用。`JobSystem` の `PumpMainThread` と `WaitFor`、`DeferredReleaseQueue`、`UploadQueue`、`IndexFreeList` はヘッダにその旨を書いている。
 
 ## ドキュメントの書き方
 

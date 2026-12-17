@@ -241,6 +241,7 @@ include は `project/` を基準にした絶対パスで書きます（`#include
 - 実体は 1 箇所（Manager、`Scene`）が所有し、ほかはハンドル（index と generation）か `GameObjectId` で参照する。生ポインタは「次の追加まで有効」で、保持しない。
 - 非所有のポインタはコメントに「非所有」と書く。
 - `Application` のメンバ宣言順が初期化順で、破棄は逆順。順序に意味がある場合はコメントに理由を書く。
+- `Application` が持つのは、各層の入口になる部品（`Platform`、`Graphics`、`Asset`、`Renderer` など）と、層をまたいで使う部品（`ProjectSettings` など）だけ。ある層の中だけで使う部品は、その層の入口が持つ（例：`JobSystem` と `CommandLineArgs` は `Platform`、`DeferredReleaseQueue` と `UploadQueue` は `Graphics`、`GraphicsDebugWindow` は `Editor`）。「どの層に置くか」と「誰が持つか」は別に決める。
 
 ### 保存形式
 

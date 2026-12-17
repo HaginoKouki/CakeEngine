@@ -34,6 +34,7 @@ Editor 層は、`SceneManager` が持つ現在のシーンを更新・描画し�
 | `Settings/` | `SettingsWindow` | Project Settings と Preferences のウィンドウ |
 | `Log/` | `LogWindow` | `DebugLog` の一覧をレベルで絞って表示する。ログ本体だけ等幅フォントで描く |
 | `Input/` | `InputVisualizerWindow` | キーボード、パッド、マウスの入力を絵で可視化するデバッグウィンドウ |
+| `Debug/` | `GraphicsDebugWindow` | SRV の使用数と最大使用数、転送量、解放待ちの数、ジョブのキューの長さ、フレーム時間の最大値を毎フレーム表示する。テスト用の操作として、ワーカーで作ったテクスチャ（256〜4096）を UploadQueue で転送して表示する操作と、テクスチャの作成と破棄を 3000 回繰り返す操作を持つ。テクスチャは TextureManager を使わず自分で作って捨てる（捨てるときはリソースと SRV の番号を DeferredReleaseQueue に預ける） |
 
 ## 主要な仕組み
 

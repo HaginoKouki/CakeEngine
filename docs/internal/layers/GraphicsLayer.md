@@ -17,7 +17,7 @@ Graphics 層は GPU リソースの生成と、シェーダーから PSO を作�
 | フォルダ | 主な型 | 役割 |
 | --- | --- | --- |
 | 直下 | `Graphics` | 下記の部品をすべて所有し、`Initialize`、`Resize`、`BeginFrame`、`EndFrame` を提供する |
-| `Device/` | `DirectXDevice` | Factory、Adapter（高性能優先でソフトウェアアダプタを除外）、Device の生成。Debug 構成ではデバッグレイヤーと GPU ベース検証を有効にし、エラーと警告で停止する |
+| `Device/` | `DirectXDevice` | Factory、Adapter（高性能優先でソフトウェアアダプタを除外）、Device の生成。`DirectXDeviceDesc` で、デバッグレイヤーと GPU ベースの検証を使うかを受け取る（決めるのは Application 層。Debug は常に両方を有効、Release は起動引数 `--d3d-debug` と `--gpu-validation` があるときだけ）。デバッグレイヤーが有効なら、エラーと警告で停止する |
 | `Device/` | `CommandManager` | Queue、Allocator、CommandList、Fence。`ExecuteAndWait` と `WaitForGPU`。最後に送ったフェンス値と完了済みのフェンス値を返す |
 | `Device/` | `DeferredReleaseQueue` | GPU が使い終わるまで解放を遅らせる。メインスレッド専用 |
 | `Descriptor/` | `DescriptorHeap` | ディスクリプタヒープ 1 本と、RTV ヒープ先頭の予約枠（`Reserved` 名前空間） |

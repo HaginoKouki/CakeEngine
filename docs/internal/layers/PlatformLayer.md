@@ -14,7 +14,7 @@ Platform 層は Windows の API をエンジン向けの形に包みます。ウ
 
 | フォルダ | 主な型 | 役割 |
 | --- | --- | --- |
-| 直下 | `Platform` | `Time`、`InputManager`、`SoundManager`、`JobSystem` を所有する層の入口。`Initialize(hInstance, hwnd, initialTime)`、`BeginFrame`、`EndFrame` を持つ。初期化でタイマーの分解能を 1 ms に上げ、破棄で戻す |
+| 直下 | `Platform` | `CommandLineArgs`、`Time`、`InputManager`、`SoundManager`、`JobSystem` を所有する層の入口。`Initialize(hInstance, hwnd, initialTime)`、`BeginFrame`、`EndFrame` を持つ。初期化でタイマーの分解能を 1 ms に上げ、破棄で戻す |
 | `Time/` | `Time` | エンジン内で唯一、経過時間を測る場所。scaled と unscaled の 2 系統、`timeScale`、一時停止、フレーム数、目標フレームレートまでの待機 |
 | `Input/` | `InputManager` | キーボード、マウス、ゲームパッドを束ね、ゲーム用とエディタ用の問い合わせ口を分ける |
 | `Input/` | `KeyBoard` | Win32 メッセージによるキーボード入力。添字はスキャンコード |
@@ -24,6 +24,7 @@ Platform 層は Windows の API をエンジン向けの形に包みます。ウ
 | `Sound/` | `SoundManager` | XAudio2 と MediaFoundation による読み込みと再生（`SoundLoad`、`SoundPlay`、`SoundUnload`） |
 | `File/` | `OpenFileDialog`、`SaveFileDialog` | OS のファイル選択ダイアログ。エディタがファイルパスをユーザーに決めさせる唯一の手段 |
 | `Job/` | `JobSystem`、`JobPriority`、`JobHandle`、`JobResult` | 固定数のワーカースレッドで作業を進め、完了処理をメインスレッドで実行する |
+| `CommandLine/` | `CommandLineArgs` | 起動時のコマンドライン引数を `GetCommandLineW` と `CommandLineToArgvW` で読み、`Has(L"--d3d-debug")` のように引数の有無に答える。`Platform::Initialize` の最初に読む。引数が何を意味するかは知らない（決めるのは Application 層）。`GetCommandLine` は Windows のマクロ（`GetCommandLineW` に置き換わる）なので、getter は `GetCommandLineArgs` にしている |
 
 ## 主要な仕組み
 

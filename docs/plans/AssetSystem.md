@@ -836,12 +836,30 @@ GPU を使わない部分はテスト用のプロジェクトで自動で確か�
 - 手順8：確かめる手段。CakeEngine.Common.props、Tests（doctest）と Tests.yml、CheckLayerIncludes.yml、GraphicsDebugWindow
 - 手順9：仕上げ。Sky.png と uvChecker.png を消す。転送量の上限、ワーカー数、SRV の容量を計測して決め、17章に書き戻す
 - 完了条件：TextureManager が SrvManager の空きリスト経由で動く。ワーカーで作ったテクスチャを UploadQueue で転送して表示できる。作成と破棄を数千回繰り返しても SRV が尽きない。Tests と CheckLayerIncludes が CI で通る。Debug と Release の両方で、デバッグレイヤーの警告がなく、終了時の ReportLiveObjects でリークがない
+- 状況：フェーズ1は完了（2026-11-29）。手順9では、Release でも起動引数 `--d3d-debug` でデバッグレイヤーを有効にできるようにし、Debug と Release の両方で警告とリークが無いことを確かめた。CI の Tests で WARP のデバイスを作れることを確かめた（CheckLayerIncludes の結果は、最後のコミットで要確認）。計測の結果は17章に書き戻した
 
 **フェーズ2：実行時側**
 
 - 目的：AssetManager を、元ファイル側なしで動かせる状態にする
 - 成果：AssetHandle、AssetStorage、AssetManager（状態遷移、非同期、差し替え、Pin、読み込みグループ、回収）、IArtifactProvider、成果物の共通形式と型ごとの形式、Mesh・Texture（SRV の固定番号）・Material・ModelPrefab・SceneAsset・AudioClip の実体とローダー、内蔵アセット、MemoryArtifactProvider
 - 完了条件：状態遷移・差し替え・回収・読み込みグループのテストが通る。GraphicsDebugWindow で、MemoryArtifactProvider から Mesh と Texture を非同期で読んで描ける。テクスチャが「白 → 本物」「白 → エラー」と、同じ SRV 番号のまま変わる
+- 進め方：土台をテストで固めつつ、途中で一度テクスチャまで通す（土台が GPU を使う型の都合に合っているかを早く確かめるため）
+- 手順1：AssetHandle<T> と ObjectType の追加（AudioClip）
+- 手順2：AssetStorage<T>（スロット、世代、空きスロットの再利用、AssetId からの索引）。17章の「実体の置き場所を安定させる構造」をここで決める
+- 手順3：成果物の共通形式（先頭部分の読み書き）
+- 手順4：IArtifactProvider と MemoryArtifactProvider
+- 手順5：AssetLoader と最小限の AssetManager（Load、Update、GetState、TryGet、GetOrFallback、WaitFor、状態遷移）。テスト用の簡単な型で確かめる
+- 手順6：Texture の実体とローダー（固定の SRV 番号、Uploading、「白 → 本物」「白 → エラー」）。GraphicsDebugWindow で表示する
+- 手順7：差し替え（世代を変えずに中身を入れ替える、変更通知）
+- 手順8：Pin、CreateRuntime と Destroy、回収
+- 手順9：読み込みグループ
+- 手順10：Mesh
+- 手順11：Material
+- 手順12：ModelPrefab と SceneAsset
+- 手順13：AudioClip と、SoundManager を PCM の共有ポインタで再生する形への書き換え
+- 手順14：内蔵アセット
+- 手順15：GraphicsDebugWindow で Mesh と Texture を非同期で読んで描く（Mesh の描き方は手順10のあとで決める）
+- 手順16：完了条件の確認、17章への書き戻し、ドキュメントの更新
 
 **フェーズ3：元ファイル側**
 

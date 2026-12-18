@@ -52,7 +52,7 @@ Editor 層は、`SceneManager` が持つ現在のシーンを更新・描画し�
 
 UI の構築（`Update`）が描画（`Draw`）より前にあるのは、ImGui のウィンドウサイズを今フレームのうちに描画先のリサイズ要求へ変えるためです。要求は次フレームの `PrepareRenderTargets` で適用されます。
 
-`DrawEditorUI` が出すウィンドウは、Game、Scene、Toolbar、メインメニューバー、Hierarchy、Inspector、Environment（Skybox マテリアル）、DebugLog、MaterialList、Performance、ImGui のデモウィンドウです。
+`DrawEditorUI` が出すウィンドウは、Game、Scene、Toolbar、メインメニューバー、Hierarchy、Inspector、Environment（Skybox マテリアル）、DebugLog、Graphics Debug、MaterialList、Performance、ImGui のデモウィンドウです。
 
 ### 入力先の切り替え
 

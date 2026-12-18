@@ -45,11 +45,12 @@ Graphics 層は GPU リソースの生成と、シェーダーから PSO を作�
 1. `DirectXDevice`
 2. `CommandManager`
 3. `DescriptorHeap` を 2 本（RTV 4 個、DSV 1 個）と `SrvManager`（SRV 4096 個でシェーダー可視）
-4. `SwapChain`
-5. `ShaderCompiler`
-6. `PipelineState`（ルートシグネチャの構築）と `ShaderLibrary`（既定シェーダーの登録と PSO 生成）
-7. `DepthBuffer`
-8. `PerformanceProfiler`
+4. `UploadQueue`（デバイスと `DeferredReleaseQueue` を渡す。`DeferredReleaseQueue` 自体に初期化は無い）
+5. `SwapChain`
+6. `ShaderCompiler`
+7. `PipelineState`（ルートシグネチャの構築）と `ShaderLibrary`（既定シェーダーの登録と PSO 生成）
+8. `DepthBuffer`
+9. `PerformanceProfiler`
 
 ### ルートシグネチャ
 

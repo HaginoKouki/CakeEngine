@@ -141,7 +141,7 @@ Asset 層は「ファイルを読み込んで GPU リソースを作り、実行
 | 項目 | 内容 |
 | --- | --- |
 | 規則（`Asset.h` のコメント） | Graphics に依存する。下は Graphics、Platform、Foundation。上位層（Render、Scene、Editor）を知らない |
-| 実装上の依存 | Foundation（Identity、Serialize、Math、Debug）、Graphics（`ShaderDefinition`、`ShaderLibrary`、`SrvManager`、`CommandManager`、`CreateBufferResource`） |
+| 実装上の依存 | Foundation（Identity、Serialize、Math、Debug）、Graphics（`ShaderDefinition`、`ShaderLibrary`、`SrvManager`、`UploadQueue`、`CreateBufferResource`）。`CommandManager` は使わない（テクスチャの転送を `UploadQueue` に移したため） |
 | 外部 | DirectXTex、nlohmann/json |
 | 使っていない下位層 | Platform |
 | 逆方向の参照 | Foundation 層の `TypeInfo.h` が `AssetRef` と各 Handle を include している。Graphics 層の `GPUResourceUtility.cpp` が `Material.h` を include している（未使用） |
@@ -176,7 +176,7 @@ Asset 層は「ファイルを読み込んで GPU リソースを作り、実行
 ## 未実装・要確認
 
 - `generation` は将来のアンロード用の予約枠で、現状は常に 1 です。
-- `Import/`、`Artifact/`、`HandlePool` は型定義のみです。ヘッダコメントに「フェーズ 2」「フェーズ 5」「仕様書 12 章」などの参照がありますが、該当する計画書はリポジトリにありません。
+- `Import/`、`Artifact/`、`HandlePool` は型定義のみです。ヘッダコメントの「フェーズ 2」「フェーズ 5」は [docs/plans/AssetSystem.md](../../plans/AssetSystem.md)（第 2 版）のフェーズを指します。`AssetDatabase.cpp` の「仕様書 12章」は第 2 版の章立てと一致しません（削除対象の一覧は 15 章）。
 - `AssetDatabase.h` の `AssetType` と `AssetTypes.h` の `ImporterType` は、どちらもファイルの分類を表します。`RegisterAsset` が `ToImporterType` で変換して `.meta` に書いており、2 つの列挙が並存しています。
 - `.gltf`、`.glb`、`.fbx` は索引に載りますが、読み込みは OBJ のみ対応です。
 - `TextureManager::RegisterTexture` は転送を `UploadQueue` に予約するだけで、GPU を待ちません。予約した時点で SRV の番号に白テクスチャを指す SRV を書き、転送が終わると（`UploadQueue` の完了処理で）同じ番号へ本物を指す SRV を書き直します。読み込んだテクスチャは 2 フレームほど白で表示されます。常駐の白と Error テクスチャだけは、`Initialize` で作られ 1 フレーム目の先頭で描画より前に転送されるので、最初から本物の SRV を書きます。

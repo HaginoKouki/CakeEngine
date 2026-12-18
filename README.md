@@ -39,7 +39,8 @@ CakeEngine は、**「プロトタイプ作成から本番環境までをもっ�
 ## フォルダ構成
 | 場所                                             | 内容                                                                                                  |
 | :----------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
-| `project/CakeEngine.slnx`、`CakeEngine.vcxproj`  | Visual Studio のソリューションとプロジェクト                                                          |
+| `project/CakeEngine.slnx`、`CakeEngine.vcxproj`  | Visual Studio のソリューションとプロジェクト。構成に共通する設定は `CakeEngine.Common.props` にある     |
+| `project/Tests/`                                 | テスト用のプロジェクト（doctest）。Debug 構成だけにあり、GPU を使わない部分と WARP でのデバイス生成を確かめる |
 | `project/main.cpp`                               | エントリポイント                                                                                      |
 | `project/Engine/`                                | エンジン本体。層ごとのフォルダ                                                                        |
 | `project/Game/`                                  | ゲーム固有のコード（コンポーネント、シェーダー登録）                                                  |
@@ -48,8 +49,9 @@ CakeEngine は、**「プロトタイプ作成から本番環境までをもっ�
 | `project/ProjectSettings/`                       | プロジェクト設定（`ProjectSettings.json`）                                                            |
 | `project/externals/`                             | 外部ライブラリ（ImGui、ImGuizmo、DirectXTex、nlohmann/json など）                                     |
 | `docs/internal/`                                 | 内部設計と層ごとの設計書                                                                              |
+| `docs/plans/`                                    | 進行中の設計書とロードマップ（アセットシステムの作り直し）                                             |
 | `docs/review/`                                   | コードレビューの結果                                                                                  |
-| `.github/workflows/`                             | CI（Debug と Release のビルド、不要ファイルの検査）                                                    |
+| `.github/workflows/`                             | CI（Debug と Release のビルド、テストの実行、層の規則に反する include の検査、不要ファイルの検査）       |
 
 ## ビルドと実行
 Visual Studio 2026（プラットフォームツールセット v145）と Windows SDK 10.0 が必要です。`project/CakeEngine.slnx` を開き、x64 の Debug または Release をビルドします。コマンドラインからは CI と同じコマンドでビルドできます。<br>
@@ -60,8 +62,15 @@ msbuild project/CakeEngine.slnx /p:Platform=x64,Configuration=Debug
 
 | 構成    | 内容                                                           |
 | :------ | :------------------------------------------------------------- |
-| Debug   | エディタ付き。`ENABLE_EDITOR` と `USE_IMGUI` が定義される      |
-| Release | ゲームのみ。`USE_IMGUI` は定義されないが、`imgui.lib` は Debug と同じくリンクする。`ProjectSettings` の `fullscreen` が有効になる |
+| Debug   | エディタ付き。`ENABLE_EDITOR` と `USE_IMGUI` が定義される。D3D12 のデバッグレイヤーと GPU ベースの検証が常に有効 |
+| Release | ゲームのみ。`USE_IMGUI` は定義されないが、`imgui.lib` は Debug と同じくリンクする。`ProjectSettings` の `fullscreen` が有効になる。起動引数 `--d3d-debug` でデバッグレイヤーを、併せて `--gpu-validation` で GPU ベースの検証を有効にできる |
+
+テストは `project/Tests/Tests.vcxproj` にあり、Debug 構成だけでビルドします。CI と同じ手順で実行できます。
+
+```bash
+msbuild project/Tests/Tests.vcxproj /p:Platform=x64,Configuration=Debug
+generated/outputs/Debug/Tests.exe
+```
 
 実行ファイルは `generated/outputs/<構成>/` に出力されます。コード内のパスはすべて `project/` からの相対パスなので、実行時のカレントディレクトリは `project/` にしてください。Visual Studio からデバッグ実行すればそのまま動きます。<br>
 HLSL は起動時に DXC で実行時コンパイルされるため、ビルド後イベントでコピーされる `dxcompiler.dll` と `dxil.dll` が出力フォルダに必要です。CI は C++ しかビルドしないので、シェーダーの誤りは起動して確認します。<br>
@@ -104,5 +113,5 @@ HLSL は起動時に DXC で実行時コンパイルされるため、ビルド�
 
 ## 開発の状態
 - Windows 専用です。Platform 層と Graphics 層が Win32 と DirectX 12 に直接依存しています。
-- アセットのインポートパイプライン（`Library/` キャッシュ）は型定義のみで、まだ動いていません。モデルの読み込みは OBJ のみ対応です。
+- アセットのインポートパイプライン（`Library/` キャッシュ）は型定義のみで、まだ動いていません。モデルの読み込みは OBJ のみ対応です。作り直しの計画は [docs/plans/AssetSystem.md](docs/plans/AssetSystem.md) にあり、土台（JobSystem、UploadQueue、DeferredReleaseQueue、SRV の空きリスト、Tests）を作るフェーズ 1 まで終わっています。
 - 設計書との食い違いが見つかった場合は、実装に合わせて設計書を更新してください。

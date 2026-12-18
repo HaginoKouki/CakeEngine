@@ -99,7 +99,7 @@ Sleep の精度を上げるため、`Platform::Initialize` で `timeBeginPeriod(
 | 規則 | 下は Foundation 層のみ。上位層（Graphics、Asset、Render、Scene、Editor）を知らない |
 | 実装上の依存 | Foundation（`DebugLog`、`Vector`、`Convert`）と Platform 内部のみ。規則どおり |
 | 外部 | Windows API、COM、XInput、XAudio2、MediaFoundation、comdlg32 |
-| 使われ方 | `Application` が所有し、`SceneManager` が `UpdateContext` 経由でコンポーネントへ `InputManager`、`Time`、`SoundManager` を渡す。`JobSystem` は `Application::RunFrame` が `PumpMainThread` を呼ぶ（作業を投げる側はフェーズ 2 の AssetManager から加わる） |
+| 使われ方 | `Application` が所有し、`SceneManager` が `UpdateContext` 経由でコンポーネントへ `InputManager`、`Time`、`SoundManager` を渡す。`JobSystem` は `Application::RunFrame` が `PumpMainThread` を呼ぶ。作業を投げる側は、現状は Editor 層の `GraphicsDebugWindow`（テスト用のテクスチャの画素をワーカーで作る）だけで、フェーズ 2 の AssetManager から本格的に加わる。`CommandLineArgs` は `Application::Initialize` が読み、Release 構成で D3D12 のデバッグ設定を決めるのに使う |
 
 ## 守るべき規則
 

@@ -67,8 +67,8 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | 2 | `ProjectSettings` の読み込み | 読めなくても既定値で続行する。エディタ構成では初回にファイルを作る |
 | 3 | （エディタ）`EditorPreferences` と `EditorCache` の読み込み | ウィンドウの位置と大きさを復元するため、ウィンドウ生成より前に読む |
 | 4 | `WindowApp` でウィンドウを生成し、クライアント領域の大きさを確定する | 0 のままではスワップチェーンを作れないため、0 なら設定値で補う |
-| 5 | `Platform` の初期化（タイマー分解能を 1 ms に上げ、`Time` と `InputManager` を初期化）と、`InputManager` を `WindowApp` へ登録 | WndProc が受けた入力を `InputManager` へ転送する。分解能はフレーム末尾の待機を正確にするために上げる |
-| 6 | `Graphics` の初期化 | デバイス、コマンド、ヒープ、スワップチェーン、シェーダー、PSO を作る |
+| 5 | `Platform` の初期化（タイマー分解能を 1 ms に上げ、`Time` と `InputManager` を初期化し、`JobSystem` のワーカーを起動し、`CommandLineArgs` を読む）と、`InputManager` を `WindowApp` へ登録 | WndProc が受けた入力を `InputManager` へ転送する。分解能はフレーム末尾の待機を正確にするために上げる。起動引数は次の `Graphics` の初期化で使う |
+| 6 | `Graphics` の初期化。`DirectXDeviceDesc` でデバッグレイヤーと GPU ベースの検証を使うかを渡す | デバイス、コマンド、ヒープ、`SrvManager`、`UploadQueue`、スワップチェーン、シェーダー、PSO を作る。デバッグの設定を決めるのは `Application` で、Debug 構成は常に両方を有効、Release 構成は起動引数 `--d3d-debug` と `--gpu-validation` があるときだけ有効にする |
 | 7 | `Game::RegisterGameShaders` | マテリアルの読み込みでシェーダー名を解決するため、Asset より前に登録する |
 | 8 | `Asset` の初期化 | `Assets/` 以下を走査して `.meta` と索引を作る |
 | 9 | `Renderer` の初期化 | Skybox 用マテリアルの生成を含む |
@@ -85,15 +85,17 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 
 | 段階 | 共通 | エディタ構成（Debug） | リリース構成（Release） |
 | --- | --- | --- | --- |
-| 1 | `DebugLog::PumpMainThread` でワーカーのログを表示用一覧へ移す | | |
+| 1 | `DebugLog::PumpMainThread` でワーカーのログを表示用一覧へ移し、`JobSystem::PumpMainThread` でワーカーが終えた作業の完了処理を実行する（1 フレームの上限は `Application.cpp` の `kJobCompletionBudget`） | | |
 | 2 | `Platform::BeginFrame` で時間を測り、入力のスナップショットを取る | | |
 | 3 | | `Editor::PrepareRenderTargets` で 2 枚の描画先の遅延リサイズを適用する | |
 | 4 | `CheckResize` でウィンドウサイズの変化を調べ、変わっていればスワップチェーンを作り直す | | 深度バッファもクライアント領域に合わせて作り直す |
-| 5 | `Renderer::BeginFrame` でコマンドリストを取り、バックバッファへのバリアを張る | | |
-| 6 | | `Editor` の `BeginFrame` → `Update` → `Draw` → `EndFrame`。シーンの更新、2 視点の描画、ImGui の描画をここで行う | `PrepareBackbufferToGame` でレターボックスを設定し、`SceneManager::Update` の後にメインカメラの視点で `SceneRenderer::Render` を呼ぶ |
-| 7 | `Renderer::EndFrame` でコマンドを実行し、GPU の完了を待ってから Present する | | |
-| 8 | | `PerformanceProfiler::Resolve` で GPU 時間を読み戻す | |
-| 9 | `Platform::EndFrame` で、フレーム開始から 1/60 秒になるまで待つ（60 FPS 固定） | | |
+| 5 | `Graphics::BeginFrame` で、GPU が使い終わった解放の予約を `DeferredReleaseQueue` が解放し、`UploadQueue` が転送の完了処理を呼んでから、このフレームの転送の命令をコマンドリストの先頭に積む | | |
+| 6 | `Renderer::BeginFrame` でコマンドリストを取り、バックバッファへのバリアを張る | | |
+| 7 | | `Editor` の `BeginFrame` → `Update` → `Draw` → `EndFrame`。シーンの更新、2 視点の描画、ImGui の描画をここで行う | `PrepareBackbufferToGame` でレターボックスを設定し、`SceneManager::Update` の後にメインカメラの視点で `SceneRenderer::Render` を呼ぶ |
+| 8 | `Renderer::EndFrame` でコマンドを実行し、GPU の完了を待ってから Present する | | |
+| 9 | `Graphics::EndFrame` で、このフレームの解放の予約と転送の完了処理に、最後に送ったフェンス値を付けて締める | | |
+| 10 | | `PerformanceProfiler::Resolve` で GPU 時間を読み戻す | |
+| 11 | `Platform::EndFrame` で、フレーム開始から 1/60 秒になるまで待つ（60 FPS 固定） | | |
 
 `Renderer::EndFrame` が毎フレーム GPU を待ち切る同期設計です。このため、フレーム内で使い捨てる定数バッファや頂点バッファ、プロファイラは多重バッファリングを持ちません。描画を非同期にする場合は、これら 3 つを作り直す必要があります。
 
@@ -117,8 +119,10 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 
 | 構成 | 定義 | 含まれるもの |
 | --- | --- | --- |
-| Debug | `_DEBUG`、`_WINDOWS`、`ENABLE_EDITOR`、`USE_IMGUI` | エディタ、ImGui、プロファイラの HUD。警告はエラー扱い |
-| Release | `NDEBUG`、`_WINDOWS` | ゲームのみ。`imgui.lib` は Debug と同じくリンクする |
+| Debug | `_DEBUG`、`_WINDOWS`、`ENABLE_EDITOR`、`USE_IMGUI` | エディタ、ImGui、プロファイラの HUD。D3D12 のデバッグレイヤーと GPU ベースの検証を常に有効にする |
+| Release | `NDEBUG`、`_WINDOWS` | ゲームのみ。`imgui.lib` は Debug と同じくリンクする。デバッグレイヤーは起動引数 `--d3d-debug`（GPU ベースの検証は `--gpu-validation` を併せて指定）があるときだけ有効にする |
+
+構成に共通する設定（出力先の `generated/`、include の起点 `project/`、外部ライブラリの include パス、C++20、`/utf-8`、警告レベル 3、警告とリンカーの警告のエラー扱い、構成ごとのプリプロセッサ定義とランタイムライブラリ）は `project/CakeEngine.Common.props` にまとめ、`CakeEngine.vcxproj` と `Tests.vcxproj` が読み込みます。各 vcxproj に残すのは、そのプロジェクト固有の設定（サブシステム、`imgui.lib` のリンク、`Game/` の include パス、ビルド後イベント）だけです。警告のエラー扱いは Debug、Release、Tests のすべてに効きます。
 
 `USE_IMGUI` は ImGui ライブラリを使うかどうか、`ENABLE_EDITOR` はエディタ機能を有効にするかどうかを表します。エディタは ImGui に依存するため、`ENABLE_EDITOR` を定義して `USE_IMGUI` を定義しない構成はコンパイルエラーになります。
 
@@ -127,7 +131,7 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | `USE_IMGUI` | ImGui ライブラリを使うか（include、リンク、API 呼び出しの可否） | 純粋に ImGui API を叩くだけの箇所 |
 | `ENABLE_EDITOR` | エディタ機能を有効にするか | `Editor` クラス、ビューポート、インスペクタなど、エディタ機能そのもの |
 
-ソリューションには `CakeEngine`、`externals/DirectXTex/DirectXTex_Desktop_2022_Win10.vcxproj`、`externals/imgui/imgui.vcxproj` の 3 プロジェクトが入り、DirectXTex と imgui は静的ライブラリとして一緒にビルドされます。DirectXTex はプロジェクト参照でリンクし、imgui は追加のライブラリ ディレクトリと追加の依存ファイル（`imgui.lib`）でリンクします。imgui プロジェクトには ImGui 本体、DX12 と Win32 のバックエンド、ImGuizmo が入っています。ビルド後イベントで Windows SDK の `dxcompiler.dll` と `dxil.dll` を出力フォルダへコピーします。HLSL は起動時に DXC で実行時コンパイルされるため、この 2 つが無いと起動できません。ビルドの手順と実行時の前提は [README.md](../../README.md) にあります。
+ソリューションには `CakeEngine`、`Tests/Tests.vcxproj`、`externals/DirectXTex/DirectXTex_Desktop_2022_Win10.vcxproj`、`externals/imgui/imgui.vcxproj` の 4 プロジェクトが入り、DirectXTex と imgui は静的ライブラリとして一緒にビルドされます。`Tests` は Debug 構成しか持たず、`CakeEngine.slnx` の設定でソリューションの Release 構成ではビルドしません。DirectXTex はプロジェクト参照でリンクし、imgui は追加のライブラリ ディレクトリと追加の依存ファイル（`imgui.lib`）でリンクします。imgui プロジェクトには ImGui 本体、DX12 と Win32 のバックエンド、ImGuizmo が入っています。ビルド後イベントで Windows SDK の `dxcompiler.dll` と `dxil.dll` を出力フォルダへコピーします。HLSL は起動時に DXC で実行時コンパイルされるため、この 2 つが無いと起動できません。ビルドの手順と実行時の前提は [README.md](../../README.md) にあります。
 
 ### CI
 
@@ -138,7 +142,10 @@ Render 層の各パスは Scene 層の System を呼び出し、Scene 層の Sys
 | `DebugBuild.yml` | `windows-2025-vs2026` | Debug 構成を msbuild でビルドする |
 | `ReleaseBuild.yml` | `windows-2025-vs2026` | Release 構成を msbuild でビルドする |
 | `CheckUnwantedFiles.yml` | `ubuntu-latest` | `.pdb`、`.dmp`、`generated/`、`.vs/` などの混入を検索し、見つかれば失敗する |
-| `Development.yml` | `windows-2025-vs2026` | Development 構成をビルドする。対応する構成はプロジェクトから削除済みで、このファイルだけが残っている |
+| `Tests.yml` | `windows-2025-vs2026` | `Tests.vcxproj` を Debug 構成でビルドし、`Tests.exe` を実行する。失敗したテストがあれば失敗する。WARP（D3D12 のソフトウェア実装）でデバイスを作るテストも含む。`pull_request` と手動実行でも走る |
+| `CheckLayerIncludes.yml` | `ubuntu-latest` | 層の規則に反する `#include` を `grep` で探し、`.github/layer-include-exceptions.txt` に無いものが見つかれば失敗する。例外の一覧に、もう存在しない違反が残っていても失敗する。`BuildConfig.h` と `ProjectSettings.h` への include は検査しない。`pull_request` と手動実行でも走る |
+
+`layer-include-exceptions.txt` は「まだ残っている層違反の一覧」で、[docs/review/issue.md](../review/issue.md) の「設計規則の違反」のうち include に関するものと対応します。違反を解消したら、その行を消します。
 
 CI がビルドするのは C++ だけです。HLSL は実行時にコンパイルされるため、シェーダーの誤りは CI では検出されません。
 
@@ -166,7 +173,7 @@ CI がビルドするのは C++ だけです。HLSL は実行時にコンパイ�
 | コンパイラ | Visual Studio 2026 の MSVC（プラットフォームツールセット v145） |
 | 名前空間 | エンジンはすべて `Cake`。ゲーム固有のコンポーネントはグローバル名前空間、`GameLayer` のような補助は専用の名前空間 |
 | 文字コード | UTF-8（`/utf-8`）。コメントは日本語で書く。HLSL ファイルには日本語を書かない（先頭に英語で注記がある） |
-| 警告 | Debug 構成では警告をエラー扱いにする。外部ライブラリの警告は抑制する |
+| 警告 | 警告レベル 3 で、警告とリンカーの警告をエラー扱いにする（`CakeEngine.Common.props` で Debug、Release、Tests に共通）。外部ライブラリの警告は抑制する |
 | スペルチェック | `.editorconfig` で識別子とコメントの英単語を検査する。固有の単語は `project/exclusion.dic` に追加する |
 
 ### 整形
@@ -202,6 +209,7 @@ CI がビルドするのは C++ だけです。HLSL は実行時にコンパイ�
 | --- | --- |
 | `project/Engine/<層>/<機能>/` | 層ごとにフォルダを分け、その下を機能で分ける。層の入口（`Platform.h`、`Graphics.h`、`Asset.h`）は層フォルダの直下 |
 | `project/Game/` | ゲーム固有のコード。Engine からは `GameModule.h` だけを参照する |
+| `project/Tests/` | テスト用のプロジェクト（doctest）。どの層にも属さず、テストする Engine 側の `.cpp` だけを `Tests.vcxproj` に入れる |
 | `project/EngineResources/` | エンジンが使うシェーダー、フォント、テクスチャ。`AssetDatabase` の走査対象外 |
 | `project/Assets/` | ゲームのアセット。`AssetDatabase` が走査し、`.meta` を発行する |
 | `project/externals/` | 外部ライブラリ。整形とスペルチェックの対象外 |
